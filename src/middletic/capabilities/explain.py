@@ -32,7 +32,22 @@ FEATURES: tuple[Feature, ...] = (
     Feature(
         "mcp.<server>",
         Capability.MCP,
-        "'MCP Servers' bullets (command, args, env variable names only)",
+        "'MCP Servers' bullets (env names only; plus native MCP JSON when native_configs = true)",
+    ),
+    Feature(
+        "rules.<name>",
+        Capability.RULES,
+        "custom rules in 'Rules' section (or separate scoped rule files when globs are set)",
+    ),
+    Feature(
+        "hooks.<name>",
+        Capability.HOOKS,
+        "'Hooks' section (plus native hook config where supported with native_configs = true)",
+    ),
+    Feature(
+        "skills.<name>",
+        Capability.SKILLS,
+        "'Skills' section (plus native SKILL.md files where supported with native_configs = true)",
     ),
 )
 

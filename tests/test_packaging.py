@@ -22,16 +22,19 @@ def test_entrypoint_declared_and_importable() -> None:
     scripts = _project()["scripts"]
     assert isinstance(scripts, dict)
     assert scripts["agent"] == "middletic.cli.main:app"
+    assert scripts["middletic"] == "middletic.cli.main:app"
 
-    module_path, attr = scripts["agent"].split(":")
-    module = __import__(module_path, fromlist=[attr])
-    assert isinstance(getattr(module, attr), typer.Typer)
+    for name in ("agent", "middletic"):
+        module_path, attr = scripts[name].split(":")
+        module = __import__(module_path, fromlist=[attr])
+        assert isinstance(getattr(module, attr), typer.Typer)
 
 
 def test_installed_console_script_resolves_to_app() -> None:
-    (entry,) = entry_points(group="console_scripts", name="agent")
-    assert entry.value == "middletic.cli.main:app"
-    assert isinstance(entry.load(), typer.Typer)
+    for name in ("agent", "middletic"):
+        (entry,) = entry_points(group="console_scripts", name=name)
+        assert entry.value == "middletic.cli.main:app"
+        assert isinstance(entry.load(), typer.Typer)
 
 
 def test_metadata_complete() -> None:

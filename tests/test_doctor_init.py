@@ -282,7 +282,7 @@ def test_version_flag() -> None:
     for flag in ("--version", "-v"):
         result = CliRunner().invoke(app, [flag])
         assert result.exit_code == 0
-        assert result.output.strip() == "Middletic v0.1.0"
+        assert result.output.strip() == "Middletic v0.2.0"
 
 
 def test_doctor_clean_after_init_and_sync(tmp_path: Path) -> None:

@@ -10,15 +10,20 @@ ENV_REF = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*\}$")
 SENSITIVE_NAME = re.compile(r"(?i)(key|token|secret|passw(or)?d|credential|auth)")
 
 TOKEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_\-]{16,}")),
     ("OpenAI-style API key", re.compile(r"sk-[A-Za-z0-9_\-]{16,}")),
+    ("Stripe live key", re.compile(r"[sr]k_live_[A-Za-z0-9]{16,}")),
     ("GitHub token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),
     ("GitHub fine-grained token", re.compile(r"github_pat_[A-Za-z0-9_]{20,}")),
     ("AWS access key ID", re.compile(r"AKIA[0-9A-Z]{16}")),
     ("Slack token", re.compile(r"xox[abprs]-[A-Za-z0-9\-]{10,}")),
     ("Google API key", re.compile(r"AIza[0-9A-Za-z_\-]{30,}")),
+    ("npm token", re.compile(r"npm_[A-Za-z0-9]{20,}")),
+    ("PyPI token", re.compile(r"pypi-[A-Za-z0-9_\-]{20,}")),
     ("JWT", re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}")),
     ("Bearer token", re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("URL credentials", re.compile(r"https?://[^/\s:@]+:(?!\$\{)[^/\s@]{4,}@")),
     (
         "credential assignment",
         re.compile(r"(?i)(?:api[_-]?key|token|secret|passw(?:or)?d)\s*[=:]\s*(?!\$\{)\S{6,}"),

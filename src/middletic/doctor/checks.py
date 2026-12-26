@@ -40,6 +40,15 @@ DANGEROUS_ALLOW = re.compile(
 )
 
 
+def _conflicts_with_deny(allow_entry: str, deny_entry: str) -> bool:
+    """Return True if ``deny_entry`` matches ``allow_entry`` on token boundaries."""
+    needle = deny_entry.strip()
+    if not needle:
+        return False
+    pattern = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)", re.IGNORECASE)
+    return bool(pattern.search(allow_entry))
+
+
 def check_schema(text: str) -> tuple[Check, MiddleticFile | None]:
     try:
         config = parse_config(text)
@@ -67,12 +76,19 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _dirty_paths(root: Path) -> list[str] | None:
-    """Absolute paths with uncommitted changes (``None`` if git status failed)."""
+    """Absolute paths with uncommitted changes inside ``root`` (``None`` if git status failed)."""
     top = _git(root, "rev-parse", "--show-toplevel")
-    status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    if top.returncode != 0 or status.returncode != 0:
+    if top.returncode != 0:
         return None
-    toplevel = Path(top.stdout.strip())
+    toplevel = Path(top.stdout.strip()).resolve()
+    root_resolved = root.resolve()
+    # Scope git status to `root` when agent.toml lives in a subdirectory (monorepo / examples)
+    rel_scope = "." if root_resolved == toplevel else str(root_resolved.relative_to(toplevel))
+    status = _git(
+        toplevel, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", rel_scope
+    )
+    if status.returncode != 0:
+        return None
     paths: list[str] = []
     fields = iter(status.stdout.split("\0"))
     for field in fields:
@@ -85,7 +101,7 @@ def _dirty_paths(root: Path) -> list[str] | None:
     return paths
 
 
-def _own_files(root: Path, config_path: Path) -> set[Path]:
+def _own_files(config_path: Path) -> set[Path]:
     """Files Middletic itself generates for this project."""
     try:
         return {fp.path.resolve() for fp in plan_sync(config_path).files}
@@ -111,9 +127,9 @@ def check_git(root: Path, require_clean: bool, config_path: Path | None = None) 
     # Ignore Middletic's own output: generated target files, the state dir, and a
     # freshly created (untracked) config file.
     state_dir = (root / STATE_DIR).resolve()
-    own = _own_files(root, config_path) if config_path else set()
+    own = _own_files(config_path) if config_path else set()
     config_resolved = config_path.resolve() if config_path else None
-    foreign = []
+    foreign: list[Path] = []
     for entry in entries:
         code, raw = entry.split("\0", 1)
         path = Path(raw)
@@ -125,7 +141,16 @@ def check_git(root: Path, require_clean: bool, config_path: Path | None = None) 
     if foreign:
         level = Level.ERROR if require_clean else Level.WARN
         suffix = " (git.require_clean_worktree is set)" if require_clean else ""
-        return [*checks, Check("git-clean", level, f"working tree has uncommitted changes{suffix}")]
+        sample = ", ".join(p.name for p in foreign[:3])
+        more = f" +{len(foreign) - 3} more" if len(foreign) > 3 else ""
+        return [
+            *checks,
+            Check(
+                "git-clean",
+                level,
+                f"working tree has uncommitted changes ({sample}{more}){suffix}",
+            ),
+        ]
     return [*checks, Check("git-clean", Level.OK, "working tree is clean")]
 
 
@@ -141,7 +166,7 @@ def check_permissions(config: MiddleticFile) -> list[Check]:
         elif DANGEROUS_ALLOW.search(entry):
             issues.append(Check("permissions", Level.WARN, f"allow entry '{entry}' is dangerous"))
         for blocked in deny:
-            if blocked.lower() in entry.lower():
+            if _conflicts_with_deny(entry, blocked):
                 issues.append(
                     Check(
                         "permissions",
@@ -172,6 +197,27 @@ def check_permissions(config: MiddleticFile) -> list[Check]:
     return issues or [Check("permissions", Level.OK, "permission boundaries look sane")]
 
 
+def check_hooks(config: MiddleticFile) -> list[Check]:
+    if not config.hooks:
+        return []
+    issues: list[Check] = []
+    for name, hook in config.hooks.items():
+        if DANGEROUS_ALLOW.search(hook.command):
+            issues.append(
+                Check("hooks", Level.WARN, f"hook '{name}' runs a potentially dangerous command")
+            )
+    for target in config.targets.enabled:
+        if Capability.HOOKS not in native_capabilities(target):
+            issues.append(
+                Check(
+                    "hooks",
+                    Level.WARN,
+                    f"{target} cannot execute hooks natively; they are rendered as advisory steps",
+                )
+            )
+    return issues or [Check("hooks", Level.OK, f"{len(config.hooks)} hook(s) configured")]
+
+
 def run_doctor(config_path: Path) -> list[Check]:
     """Run every diagnostic; never raises for user-config problems."""
     try:
@@ -187,4 +233,5 @@ def run_doctor(config_path: Path) -> list[Check]:
     )
     if config is not None:
         checks.extend(check_permissions(config))
+        checks.extend(check_hooks(config))
     return checks

@@ -81,12 +81,17 @@ def required_capabilities(ir: UniversalIR) -> set[Capability]:
         or ir.test_command
         or ir.branch_prefix
         or ir.require_clean_worktree
+        or ir.rules
     ):
         needed.add(Capability.RULES)
     if ir.allow or ir.deny:
         needed.add(Capability.NATIVE_PERMISSIONS)
     if ir.mcp_servers:
         needed.add(Capability.MCP)
+    if ir.hooks:
+        needed.add(Capability.HOOKS)
+    if ir.skills:
+        needed.add(Capability.SKILLS)
     return needed
 
 

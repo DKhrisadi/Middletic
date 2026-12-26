@@ -21,6 +21,9 @@ GOLDEN_NAMES = {
     "codex": "AGENTS.md",
     "gemini": "GEMINI.md",
     "cursor": "agent.mdc",
+    "copilot": "copilot-instructions.md",
+    "windsurf": "windsurfrules",
+    "cline": "clinerules",
 }
 
 runner = CliRunner()
@@ -59,11 +62,12 @@ def test_cli_sync_writes_all_enabled_targets(tmp_path: Path) -> None:
     cfg = str(tmp_path / "agent.toml")
 
     assert runner.invoke(app, ["sync", "-c", cfg]).exit_code == 0
-    for name, golden_name in GOLDEN_NAMES.items():
+    enabled = load_config(FIXTURES / "agent.toml").targets.enabled
+    for name in enabled:
         written = tmp_path / ADAPTERS[name].filename
-        assert written.read_text(encoding="utf-8") == (GOLDEN / golden_name).read_text(
+        assert written.read_text(encoding="utf-8") == (GOLDEN / GOLDEN_NAMES[name]).read_text(
             encoding="utf-8"
         )
 
     second = runner.invoke(app, ["sync", "-c", cfg])
-    assert second.output.count("up to date") == 4
+    assert second.output.count("up to date") == len(enabled)

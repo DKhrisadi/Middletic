@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "middletic"
-version = "0.1.0"
+version = "0.2.0"
 description = "One configuration for every AI coding agent."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "DKhrisadi" }]
-keywords = ["ai", "coding-agent", "claude", "codex", "gemini", "cursor", "config", "cli"]
+keywords = ["ai", "coding-agent", "claude", "codex", "gemini", "cursor", "copilot", "windsurf", "cline", "mcp", "config", "cli"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -48,6 +48,7 @@ Changelog = "https://github.com/DKhrisadi/Middletic/releases"
 
 [project.scripts]
 agent = "middletic.cli.main:app"
+middletic = "middletic.cli.main:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/middletic"]

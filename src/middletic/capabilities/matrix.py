@@ -15,6 +15,9 @@ _NATIVE: Mapping[str, frozenset[Capability]] = {
     "codex": frozenset({Capability.INSTRUCTIONS, Capability.MCP, Capability.NATIVE_PERMISSIONS}),
     "gemini": frozenset({Capability.INSTRUCTIONS, Capability.MCP}),
     "cursor": frozenset({Capability.INSTRUCTIONS, Capability.RULES, Capability.MCP}),
+    "copilot": frozenset({Capability.INSTRUCTIONS, Capability.RULES, Capability.MCP}),
+    "windsurf": frozenset({Capability.INSTRUCTIONS, Capability.RULES, Capability.MCP}),
+    "cline": frozenset({Capability.INSTRUCTIONS, Capability.RULES, Capability.MCP}),
 }
 
 

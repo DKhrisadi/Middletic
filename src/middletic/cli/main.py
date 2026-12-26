@@ -1,4 +1,4 @@
-"""``agent`` command-line interface."""
+"""``agent`` / ``middletic`` command-line interface."""
 
 from __future__ import annotations
 
@@ -17,13 +17,15 @@ from middletic.adapters.registry import ADAPTERS, get_adapter
 from middletic.capabilities.explain import explain_lines
 from middletic.capabilities.matrix import support_for
 from middletic.capabilities.model import Capability, Support
+from middletic.core.importer import import_project
 from middletic.core.loader import ConfigError, load_config
 from middletic.core.scaffold import parse_targets, render_initial_config
-from middletic.core.sync import SyncPlan, apply_sync, plan_sync
+from middletic.core.sync import SyncPlan, apply_sync, clean_files, find_orphan_files, plan_sync
 from middletic.doctor.checks import Level, run_doctor
 from middletic.drift.diff import diff_entries
 from middletic.drift.state import StateError, load_state
 from middletic.drift.status import FileState, Overall, compute_status
+from middletic.schema.config import MiddleticFile
 
 
 def _package_version() -> str:
@@ -101,30 +103,80 @@ def sync(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show what would change without writing.")
     ] = False,
+    check: Annotated[
+        bool,
+        typer.Option("--check", help="Dry-run that exits 1 if any file would change or is orphan."),
+    ] = False,
+    prune: Annotated[
+        bool,
+        typer.Option(
+            "--prune", help="Remove managed blocks/files for targets or rules no longer enabled."
+        ),
+    ] = False,
+    fail_on_edit: Annotated[
+        bool,
+        typer.Option(
+            "--fail-on-edit",
+            help="Abort with exit code 1 instead of overwriting manual edits in managed blocks.",
+        ),
+    ] = False,
 ) -> None:
     """Generate or update files for every target enabled in agent.toml."""
+    effective_dry_run = dry_run or check
     plan = _plan(config)
     try:
-        report = compute_status(plan, load_state(plan.root))
+        state = load_state(plan.root)
+        report = compute_status(plan, state)
     except StateError as exc:
         raise _fail(str(exc)) from exc
-    for f in report.files:
-        if f.state is FileState.BLOCK_EDITED:
-            verb = "Would replace" if dry_run else "Replaced"
-            typer.secho(
-                f"⚠ {verb} manual edits inside managed block in {f.filename}",
-                fg=typer.colors.YELLOW,
-                bold=True,
-            )
+
+    edited = [f for f in report.files if f.state is FileState.BLOCK_EDITED]
+    if edited and fail_on_edit:
+        names = ", ".join(f.filename for f in edited)
+        raise _fail(f"refusing to overwrite manual edits inside managed block(s): {names}")
+
+    for f in edited:
+        verb = "Would replace" if effective_dry_run else "Replaced"
+        typer.secho(
+            f"⚠ {verb} manual edits inside managed block in {f.filename}",
+            fg=typer.colors.YELLOW,
+            bold=True,
+        )
+
+    has_changes = False
     for fp in plan.files:
         if fp.action == "unchanged":
             typer.echo(f"{fp.filename}: up to date")
-        elif dry_run:
+        elif effective_dry_run:
+            has_changes = True
             typer.echo(f"{fp.filename}: would be {fp.action}")
         else:
+            has_changes = True
             typer.echo(f"{fp.filename}: {fp.action}")
-    if not dry_run:
-        apply_sync(plan)
+
+    orphans = find_orphan_files(plan, state)
+    if orphans and not prune:
+        has_changes = True
+        for _, filename in orphans:
+            typer.secho(
+                f"{filename}: orphan (run `agent sync --prune` to clean)",
+                fg=typer.colors.YELLOW,
+            )
+
+    if effective_dry_run:
+        if prune and orphans:
+            has_changes = True
+            for action in clean_files(
+                plan, state, orphans_only=True, dry_run=True, update_state=False
+            ):
+                typer.echo(f"{action.filename}: would be {action.outcome} (orphan)")
+        if check and has_changes:
+            raise typer.Exit(code=1)
+        return
+
+    _, pruned = apply_sync(plan, prune=prune)
+    for action in pruned:
+        typer.echo(f"{action.filename}: {action.outcome} (orphan)")
 
 
 @app.command()
@@ -166,7 +218,8 @@ def status(config: ConfigOption = Path("agent.toml")) -> None:
         f"Status: {report.overall}", fg=typer.colors.GREEN if synced else typer.colors.YELLOW
     )
     if report.never_synced:
-        typer.echo("No previous sync recorded (run `agent sync`).")
+        note = "all files match agent.toml" if synced else "run `agent sync`"
+        typer.echo(f"No previous sync recorded ({note}).")
     else:
         typer.echo(f"Last sync: {report.last_sync}")
         typer.echo(f"Config modified since last sync: {'yes' if report.config_changed else 'no'}")
@@ -180,6 +233,34 @@ def status(config: ConfigOption = Path("agent.toml")) -> None:
             typer.echo("    manual edits outside the managed block (preserved by sync)")
     if not synced:
         raise typer.Exit(code=1)
+
+
+@app.command()
+def clean(
+    config: ConfigOption = Path("agent.toml"),
+    orphans_only: Annotated[
+        bool,
+        typer.Option(
+            "--orphans-only", help="Only clean files from targets/rules no longer enabled."
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show what would be cleaned without modifying disk.")
+    ] = False,
+) -> None:
+    """Remove Middletic-managed content while preserving hand-written user text."""
+    plan = _plan(config)
+    try:
+        state = load_state(plan.root)
+    except StateError as exc:
+        raise _fail(str(exc)) from exc
+    actions = clean_files(plan, state, orphans_only=orphans_only, dry_run=dry_run)
+    if not actions:
+        typer.echo("Nothing to clean.")
+        return
+    for action in actions:
+        prefix = "would be " if dry_run else ""
+        typer.echo(f"{action.filename}: {prefix}{action.outcome}")
 
 
 @app.command()
@@ -263,6 +344,48 @@ def init(
     typer.echo("    depending on your team's preference.")
 
 
+@app.command(name="import")
+def import_cmd(
+    config: ConfigOption = Path("agent.toml"),
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite an existing agent.toml.")
+    ] = False,
+) -> None:
+    """Bootstrap agent.toml from existing project & AI-agent files in this repo."""
+    if config.exists() and not force:
+        raise _fail(f"{config} already exists (use --force to overwrite)")
+    root = config.resolve().parent
+    result = import_project(root)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(result.toml_text, encoding="utf-8")
+    typer.secho(f"Imported configuration into {config}.", fg=typer.colors.GREEN)
+    if result.sources:
+        typer.echo("Detected sources: " + ", ".join(result.sources))
+    typer.echo("Review agent.toml, then run `agent doctor` and `agent sync`.")
+
+
+@app.command()
+def schema(
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Write JSON Schema to a file instead of stdout."),
+    ] = None,
+) -> None:
+    """Export the JSON Schema for agent.toml (for VS Code / Taplo autocomplete)."""
+    payload = {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://raw.githubusercontent.com/DKhrisadi/Middletic/main/schema/agent.schema.json",
+        **MiddleticFile.model_json_schema(),
+    }
+    rendered = json.dumps(payload, indent=2) + "\n"
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered, encoding="utf-8")
+        typer.secho(f"Wrote JSON Schema to {output}.", fg=typer.colors.GREEN)
+    else:
+        typer.echo(rendered, nl=False)
+
+
 @app.command()
 def adapters() -> None:
     """Show the capability matrix: what each agent supports natively vs degrades."""
@@ -300,9 +423,6 @@ def explain(
     typer.secho(f"{adapter.display_name} ({adapter.name}) -> {filename}", bold=True)
     for line in explain_lines(adapter.display_name, filename, adapter.capabilities):
         typer.echo(f"- {line}")
-    for capability in (Capability.HOOKS, Capability.SKILLS):
-        state = "native" if capability in adapter.capabilities else "degraded"
-        typer.echo(f"- {capability.value} [{capability.value}]: {state}; no universal config yet.")
 
 
 if __name__ == "__main__":

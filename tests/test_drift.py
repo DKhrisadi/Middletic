@@ -78,7 +78,7 @@ def test_dry_run_writes_no_state(project: Path) -> None:
 
 def test_last_sync_uses_injected_clock(project: Path) -> None:
     plan = plan_sync(project / "agent.toml")
-    state = apply_sync(plan, now=datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC))
+    state, _ = apply_sync(plan, now=datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC))
     assert state.last_sync == "2030-01-02T03:04:05+00:00"
 
 

@@ -12,7 +12,7 @@ MANAGED_END = "<!-- middletic:end -->"
 
 
 class ManagedBlockError(ValueError):
-    """Raised when existing content has a malformed managed block."""
+    """Raised when existing content has a malformed managed block or JSON file."""
 
 
 def find_managed_block(content: str) -> tuple[int, int] | None:
@@ -50,6 +50,28 @@ def split_managed_block(content: str) -> tuple[str, str] | None:
     return body, content[:start] + content[end:]
 
 
+def remove_managed_block(content: str) -> str | None:
+    """Strip the managed block from ``content``, preserving user text outside it.
+
+    Returns ``None`` when removing the block leaves only whitespace (or only
+    auto-generated empty whitespace), signaling the file can be removed.
+    """
+    span = find_managed_block(content)
+    if span is None:
+        return content
+    start, end = span
+    before = content[:start].rstrip("\n")
+    after = content[end:].lstrip("\n")
+    if before and after:
+        return before + "\n\n" + after
+    remaining = (before + after).strip()
+    return remaining + "\n" if remaining else None
+
+
+def is_json_target(filename: str) -> bool:
+    return filename.endswith(".json")
+
+
 class AgentAdapter(ABC):
     """Translates the universal IR into files for one target agent."""
 
@@ -63,18 +85,42 @@ class AgentAdapter(ABC):
     def generate(self, ir: UniversalIR) -> dict[str, str]:
         """Return ``{filename: managed_body}``.
 
-        Bodies exclude the delimiters; ``inject_managed_block`` adds them.
+        Markdown bodies exclude delimiters; JSON bodies are canonical managed JSON objects.
         """
 
     def create_file(self, ir: UniversalIR, filename: str, body: str) -> str:
         """Content for a file that does not exist yet. Override to add a preamble."""
+        if is_json_target(filename):
+            from middletic.adapters.json_merge import merge_json_config
+
+            return merge_json_config("", body, filename)
         return self.inject_managed_block("", body)
 
     def merge(self, ir: UniversalIR, filename: str, body: str, existing: str) -> str:
         """Final file content given the generated body and any existing content."""
+        if is_json_target(filename):
+            from middletic.adapters.json_merge import merge_json_config
+
+            return merge_json_config(existing, body, filename)
         if not existing.strip():
             return self.create_file(ir, filename, body)
         return self.inject_managed_block(existing, body)
+
+    def split_file(self, filename: str, content: str, body: str) -> tuple[str, str] | None:
+        """Split ``content`` into ``(managed_part, outside_part)`` for drift tracking."""
+        if is_json_target(filename):
+            from middletic.adapters.json_merge import split_json_config
+
+            return split_json_config(content, body, filename)
+        return split_managed_block(content)
+
+    def clean_file(self, filename: str, content: str, body: str) -> str | None:
+        """Remove managed content from ``content``; return ``None`` if file should be deleted."""
+        if is_json_target(filename):
+            from middletic.adapters.json_merge import clean_json_config
+
+            return clean_json_config(content, body, filename)
+        return remove_managed_block(content)
 
     def inject_managed_block(self, existing_content: str, new_content: str) -> str:
         """Insert or replace the managed block, preserving all other content.

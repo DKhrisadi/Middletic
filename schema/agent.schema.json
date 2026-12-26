@@ -1,0 +1,391 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/DKhrisadi/Middletic/main/schema/agent.schema.json",
+  "$defs": {
+    "AgentSection": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "default": "",
+          "description": "Persona or role for the AI coding agent.",
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "title": "AgentSection",
+      "type": "object"
+    },
+    "BehaviorConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "tone": {
+          "default": "",
+          "description": "Communication tone, e.g. concise or direct.",
+          "title": "Tone",
+          "type": "string"
+        },
+        "explain_changes": {
+          "default": true,
+          "description": "Ask agents to explain edits.",
+          "title": "Explain Changes",
+          "type": "boolean"
+        },
+        "ask_before_destructive_actions": {
+          "default": true,
+          "description": "Require confirmation before destructive commands.",
+          "title": "Ask Before Destructive Actions",
+          "type": "boolean"
+        }
+      },
+      "title": "BehaviorConfig",
+      "type": "object"
+    },
+    "CodeConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "style": {
+          "default": "",
+          "description": "Coding conventions, formatters, and linters.",
+          "title": "Style",
+          "type": "string"
+        },
+        "language": {
+          "default": "",
+          "description": "Primary programming language and version.",
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "title": "CodeConfig",
+      "type": "object"
+    },
+    "GitConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "branch_prefix": {
+          "default": "",
+          "description": "Prefix for new feature branches.",
+          "title": "Branch Prefix",
+          "type": "string"
+        },
+        "require_clean_worktree": {
+          "default": false,
+          "description": "Fail doctor checks when uncommitted changes exist.",
+          "title": "Require Clean Worktree",
+          "type": "boolean"
+        }
+      },
+      "title": "GitConfig",
+      "type": "object"
+    },
+    "HookConfig": {
+      "additionalProperties": false,
+      "description": "Lifecycle hook executed automatically (or described as steps when degraded).",
+      "properties": {
+        "event": {
+          "description": "Lifecycle event that triggers this hook.",
+          "enum": [
+            "pre_tool",
+            "post_tool",
+            "pre_commit",
+            "post_edit",
+            "stop"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "command": {
+          "description": "Shell command to execute.",
+          "minLength": 1,
+          "title": "Command",
+          "type": "string"
+        },
+        "matcher": {
+          "default": "",
+          "description": "Optional tool or file glob matcher.",
+          "title": "Matcher",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "description": "What the hook checks or enforces.",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event",
+        "command"
+      ],
+      "title": "HookConfig",
+      "type": "object"
+    },
+    "McpServerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "Executable launching the MCP server.",
+          "minLength": 1,
+          "title": "Command",
+          "type": "string"
+        },
+        "args": {
+          "description": "CLI arguments for the server.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Args",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Environment variables (use ${ENV_VAR} references for secrets).",
+          "title": "Env",
+          "type": "object"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "title": "McpServerConfig",
+      "type": "object"
+    },
+    "PermissionsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "description": "Allowed tools or commands.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Allow",
+          "type": "array"
+        },
+        "deny": {
+          "description": "Prohibited tools or commands.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Deny",
+          "type": "array"
+        }
+      },
+      "title": "PermissionsConfig",
+      "type": "object"
+    },
+    "ProjectConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Human-readable project name.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "description": "Short summary of what the project does.",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ProjectConfig",
+      "type": "object"
+    },
+    "RuleConfig": {
+      "additionalProperties": false,
+      "description": "Custom project rule, optionally scoped to matching file globs.",
+      "properties": {
+        "description": {
+          "default": "",
+          "description": "Short description of when this rule applies.",
+          "title": "Description",
+          "type": "string"
+        },
+        "globs": {
+          "description": "File glob patterns for scoped rules, e.g. ['src/api/**/*.py'].",
+          "items": {
+            "type": "string"
+          },
+          "title": "Globs",
+          "type": "array"
+        },
+        "always_apply": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Override alwaysApply; defaults to true unless globs are specified.",
+          "title": "Always Apply"
+        },
+        "instructions": {
+          "description": "Concrete instruction bullets for this rule.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Instructions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "instructions"
+      ],
+      "title": "RuleConfig",
+      "type": "object"
+    },
+    "SkillConfig": {
+      "additionalProperties": false,
+      "description": "Reusable multi-step workflow/skill for coding agents.",
+      "properties": {
+        "description": {
+          "description": "When and why to invoke this skill.",
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "trigger": {
+          "default": "",
+          "description": "Optional slash command or phrase, e.g. /review.",
+          "title": "Trigger",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Ordered steps the agent should follow.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "description",
+        "steps"
+      ],
+      "title": "SkillConfig",
+      "type": "object"
+    },
+    "TargetsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Target agents to generate files for.",
+          "items": {
+            "enum": [
+              "claude",
+              "codex",
+              "gemini",
+              "cursor",
+              "copilot",
+              "windsurf",
+              "cline"
+            ],
+            "type": "string"
+          },
+          "title": "Enabled",
+          "type": "array"
+        },
+        "native_configs": {
+          "default": false,
+          "description": "Also generate native enforced JSON/rule/skill config files (.mcp.json, .claude/settings.json, .cursor/mcp.json, .gemini/settings.json, etc.).",
+          "title": "Native Configs",
+          "type": "boolean"
+        }
+      },
+      "title": "TargetsConfig",
+      "type": "object"
+    },
+    "TestingConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "default": false,
+          "description": "Whether tests are required for changes.",
+          "title": "Required",
+          "type": "boolean"
+        },
+        "command": {
+          "default": "",
+          "description": "Shell command used to run the test suite.",
+          "title": "Command",
+          "type": "string"
+        }
+      },
+      "title": "TestingConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root model of ``agent.toml``.",
+  "properties": {
+    "project": {
+      "$ref": "#/$defs/ProjectConfig"
+    },
+    "agent": {
+      "$ref": "#/$defs/AgentSection"
+    },
+    "behavior": {
+      "$ref": "#/$defs/BehaviorConfig"
+    },
+    "code": {
+      "$ref": "#/$defs/CodeConfig"
+    },
+    "testing": {
+      "$ref": "#/$defs/TestingConfig"
+    },
+    "git": {
+      "$ref": "#/$defs/GitConfig"
+    },
+    "permissions": {
+      "$ref": "#/$defs/PermissionsConfig"
+    },
+    "targets": {
+      "$ref": "#/$defs/TargetsConfig"
+    },
+    "mcp": {
+      "additionalProperties": {
+        "$ref": "#/$defs/McpServerConfig"
+      },
+      "title": "Mcp",
+      "type": "object"
+    },
+    "rules": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RuleConfig"
+      },
+      "title": "Rules",
+      "type": "object"
+    },
+    "hooks": {
+      "additionalProperties": {
+        "$ref": "#/$defs/HookConfig"
+      },
+      "title": "Hooks",
+      "type": "object"
+    },
+    "skills": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SkillConfig"
+      },
+      "title": "Skills",
+      "type": "object"
+    }
+  },
+  "required": [
+    "project"
+  ],
+  "title": "MiddleticFile",
+  "type": "object"
+}
